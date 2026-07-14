@@ -1,0 +1,5 @@
+fastapi==0.115.6
+uvicorn==0.32.1
+python-multipart==0.0.20
+opencv-python-headless==4.10.0.84
+requests==2.32.3

@@ -1,0 +1,283 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>视频质检与视觉理解</title>
+    <link rel="stylesheet" href="/static/styles.css" />
+  </head>
+  <body>
+    <main class="shell">
+      <header class="topbar">
+        <div>
+          <h1>视频质检与视觉理解</h1>
+          <p>批量筛选视频质量，也可以抽帧后调用 AIHubMix 模型做视觉理解。</p>
+        </div>
+        <span id="status">Ready</span>
+      </header>
+
+      <nav class="tabs">
+        <button class="tab active" type="button" data-tab="quality">批量质检</button>
+        <button class="tab" type="button" data-tab="vision">视觉理解</button>
+      </nav>
+
+      <section id="quality" class="tab-panel active">
+        <form id="inspectForm" class="tool-panel">
+          <label class="dropzone" for="qualityInput">
+            <input id="qualityInput" name="videos" type="file" accept="video/*" multiple required />
+            <strong>选择或拖入多个视频</strong>
+            <span id="qualityFileMeta">支持 MP4、MOV、WebM 等 video/* 文件</span>
+          </label>
+          <button type="submit">开始批量分析</button>
+        </form>
+
+        <section class="summary-grid" id="summaryGrid">
+          <div><strong>0</strong><span>总数</span></div>
+          <div><strong>0</strong><span>可读取</span></div>
+          <div><strong>0</strong><span>建议保留</span></div>
+          <div><strong>0</strong><span>需要复核</span></div>
+          <div><strong>0</strong><span>建议剔除</span></div>
+        </section>
+
+        <section class="table-panel">
+          <table>
+            <thead>
+              <tr>
+                <th>文件</th>
+                <th>分辨率</th>
+                <th>宽高比</th>
+                <th>时长</th>
+                <th>FPS</th>
+                <th>大小</th>
+                <th>质量</th>
+                <th>建议</th>
+                <th>原因</th>
+              </tr>
+            </thead>
+            <tbody id="resultBody">
+              <tr><td colspan="9" class="empty">等待上传视频。</td></tr>
+            </tbody>
+          </table>
+        </section>
+      </section>
+
+      <section id="vision" class="tab-panel">
+        <form id="visionForm" class="vision-grid">
+          <section class="card">
+            <label class="dropzone" for="visionInput">
+              <input id="visionInput" name="video" type="file" accept="video/*" required />
+              <strong>选择一个视频</strong>
+              <span id="visionFileMeta">将抽取 6 帧发送给模型</span>
+            </label>
+            <label class="field">
+              <span>问题 / 提示词</span>
+              <textarea name="prompt" rows="5">请对该视频进行视觉理解分析，输出摘要、关键场景、对象、行为与风险点。</textarea>
+            </label>
+          </section>
+
+          <section class="card">
+            <label class="field">
+              <span>API URL / Base URL</span>
+              <input name="api_url" type="url" value="https://aihubmix.com/v1" />
+            </label>
+            <label class="field">
+              <span>API Key</span>
+              <input name="api_key" type="password" placeholder="请输入 sk-..." />
+            </label>
+            <label class="field">
+              <span>运行模式</span>
+              <select id="runMode" name="run_mode">
+                <option value="compare" selected>三模型并行</option>
+                <option value="single">单模型运行</option>
+              </select>
+            </label>
+            <div id="compareModels" class="model-grid">
+              <label class="field"><span>Doubao</span><input name="model_a" value="doubao-seed-2-0-pro-260215" list="modelSuggestions" /></label>
+              <label class="field"><span>Gemini</span><input name="model_b" value="gemini-3.5-flash" list="modelSuggestions" /></label>
+              <label class="field"><span>Qwen</span><input name="model_c" value="qwen3-vl-30b-a3b-instruct" list="modelSuggestions" /></label>
+            </div>
+            <div id="singleModel" class="model-grid" hidden>
+              <label class="field"><span>显示名称</span><input name="model_label" value="Qwen VL" /></label>
+              <label class="field"><span>模型 ID</span><input name="model" value="qwen3-vl-30b-a3b-instruct" list="modelSuggestions" /></label>
+            </div>
+            <datalist id="modelSuggestions">
+              <option value="doubao-seed-2-0-pro-260215"></option>
+              <option value="bytedance-doubao-seed-2-pro"></option>
+              <option value="gemini-3.5-flash"></option>
+              <option value="qwen3-vl-30b-a3b-instruct"></option>
+              <option value="qwen3.6-27b"></option>
+              <option value="gpt-4o"></option>
+              <option value="gpt-4o-mini"></option>
+            </datalist>
+            <button type="submit">开始视觉理解</button>
+          </section>
+        </form>
+
+        <section class="model-results" id="modelResults"></section>
+
+        <section class="history-panel">
+          <div class="section-head">
+            <div>
+              <strong>历史记录</strong>
+              <span>保存抽帧图片、模型回答、时间和耗时</span>
+            </div>
+            <span id="historyCount">0 条</span>
+          </div>
+          <div id="historyList" class="history-list">
+            <p class="empty">暂无历史记录。</p>
+          </div>
+        </section>
+      </section>
+    </main>
+
+    <script>
+      const statusPill = document.querySelector("#status");
+      const tabs = Array.from(document.querySelectorAll(".tab"));
+      const panels = Array.from(document.querySelectorAll(".tab-panel"));
+
+      tabs.forEach((tab) => {
+        tab.addEventListener("click", () => {
+          tabs.forEach((item) => item.classList.toggle("active", item === tab));
+          panels.forEach((panel) => panel.classList.toggle("active", panel.id === tab.dataset.tab));
+        });
+      });
+
+      const inspectForm = document.querySelector("#inspectForm");
+      const qualityInput = document.querySelector("#qualityInput");
+      const qualityFileMeta = document.querySelector("#qualityFileMeta");
+      const resultBody = document.querySelector("#resultBody");
+      const summaryGrid = document.querySelector("#summaryGrid");
+
+      qualityInput.addEventListener("change", () => {
+        const files = Array.from(qualityInput.files || []);
+        qualityFileMeta.textContent = files.length ? `${files.length} 个文件 · ${formatBytes(files.reduce((sum, file) => sum + file.size, 0))}` : "支持 MP4、MOV、WebM 等 video/* 文件";
+      });
+
+      inspectForm.addEventListener("submit", async (event) => {
+        event.preventDefault();
+        statusPill.textContent = "Running";
+        resultBody.innerHTML = '<tr><td colspan="9" class="empty">正在读取视频元数据...</td></tr>';
+        try {
+          const response = await fetch("/api/inspect_videos", { method: "POST", body: new FormData(inspectForm) });
+          const payload = await response.json();
+          if (!response.ok) throw new Error(payload.detail || "分析失败");
+          renderSummary(payload.summary);
+          renderRows(payload.items || []);
+          statusPill.textContent = "Complete";
+        } catch (error) {
+          statusPill.textContent = "Error";
+          resultBody.innerHTML = `<tr><td colspan="9" class="empty">${escapeHtml(error.message)}</td></tr>`;
+        }
+      });
+
+      function renderSummary(summary) {
+        [summary.total, summary.ok, summary.keep, summary.review, summary.drop].forEach((value, index) => {
+          summaryGrid.querySelectorAll("strong")[index].textContent = value || 0;
+        });
+      }
+
+      function renderRows(items) {
+        if (!items.length) {
+          resultBody.innerHTML = '<tr><td colspan="9" class="empty">没有结果。</td></tr>';
+          return;
+        }
+        resultBody.innerHTML = items.map((item) => item.status === "error" ? `
+          <tr class="bad"><td>${escapeHtml(item.filename)}</td><td colspan="5">${escapeHtml(item.error)}</td><td>${item.quality_label}</td><td>${item.keep_recommendation}</td><td>无法读取元数据</td></tr>
+        ` : `
+          <tr class="${rowClass(item.keep_recommendation)}">
+            <td>${escapeHtml(item.filename)}</td><td>${item.resolution}</td><td>${item.aspect_ratio}</td><td>${item.duration_display}</td><td>${item.fps}</td><td>${item.size_mb} MB</td><td>${item.quality_score} · ${item.quality_label}</td><td>${item.keep_recommendation}</td><td>${escapeHtml((item.quality_reasons || []).join("；"))}</td>
+          </tr>
+        `).join("");
+      }
+
+      const visionForm = document.querySelector("#visionForm");
+      const visionInput = document.querySelector("#visionInput");
+      const visionFileMeta = document.querySelector("#visionFileMeta");
+      const runMode = document.querySelector("#runMode");
+      const compareModels = document.querySelector("#compareModels");
+      const singleModel = document.querySelector("#singleModel");
+      const modelResults = document.querySelector("#modelResults");
+      const historyList = document.querySelector("#historyList");
+      const historyCount = document.querySelector("#historyCount");
+
+      loadHistory();
+      runMode.addEventListener("change", () => {
+        const isSingle = runMode.value === "single";
+        compareModels.hidden = isSingle;
+        singleModel.hidden = !isSingle;
+      });
+      visionInput.addEventListener("change", () => {
+        const file = visionInput.files[0];
+        visionFileMeta.textContent = file ? `${file.name} · ${formatBytes(file.size)}` : "将抽取 6 帧发送给模型";
+      });
+      visionForm.addEventListener("submit", async (event) => {
+        event.preventDefault();
+        const isSingle = runMode.value === "single";
+        statusPill.textContent = "Running";
+        modelResults.innerHTML = `<article class="answer-card"><strong>${isSingle ? "单模型运行中" : "三模型并行中"}</strong><pre>正在抽帧并调用模型...</pre></article>`;
+        try {
+          const response = await fetch(isSingle ? "/api/analyze_single" : "/api/analyze_compare", { method: "POST", body: new FormData(visionForm) });
+          const payload = await response.json();
+          if (!response.ok) throw new Error(payload.detail || "调用失败");
+          renderModelResults(payload.results || []);
+          await loadHistory();
+          statusPill.textContent = "Complete";
+        } catch (error) {
+          statusPill.textContent = "Error";
+          modelResults.innerHTML = `<article class="answer-card error"><strong>调用失败</strong><pre>${escapeHtml(error.message)}</pre></article>`;
+        }
+      });
+
+      function renderModelResults(results) {
+        modelResults.innerHTML = results.map((result) => `
+          <article class="answer-card ${result.status}">
+            <strong>${escapeHtml(result.label)}</strong>
+            <span>${escapeHtml(result.model)} · ${result.started_display} 到 ${result.completed_display} · ${result.elapsed_seconds} 秒 · ${result.frames_sent} 帧</span>
+            <pre>${escapeHtml(result.status === "success" ? result.text || "模型未返回文字。" : result.error || "调用失败")}</pre>
+          </article>
+        `).join("");
+      }
+
+      async function loadHistory() {
+        const response = await fetch("/api/history");
+        const payload = await response.json();
+        const items = payload.items || [];
+        historyCount.textContent = `${items.length} 条`;
+        historyList.innerHTML = items.length ? items.map(renderHistoryItem).join("") : '<p class="empty">暂无历史记录。</p>';
+      }
+
+      function renderHistoryItem(item) {
+        const frames = (item.frame_images || []).map((frame) => `<a href="${frame.url}" download="${frame.filename}"><img src="${frame.url}" alt="抽帧 ${frame.index}" /></a>`).join("");
+        const answers = (item.results || []).map((result) => `
+          <div class="history-answer ${result.status}">
+            <strong>${escapeHtml(result.label || result.model)}</strong>
+            <span>${escapeHtml(result.model || "")} · ${result.elapsed_seconds ?? "--"} 秒</span>
+            <p>${escapeHtml(result.status === "success" ? result.text || "" : result.error || "")}</p>
+          </div>
+        `).join("");
+        return `
+          <article class="history-item">
+            <header><div><strong>${escapeHtml(item.video?.filename || "视频记录")}</strong><span>${escapeHtml(item.created_display || "")} · ${item.frame_count || 0} 帧</span></div><code>${escapeHtml(item.run_id || "")}</code></header>
+            <p>${escapeHtml(item.prompt || "")}</p>
+            <details open><summary>查看完整抽帧与回答</summary><div class="frame-strip">${frames}</div><div class="history-answers">${answers}</div></details>
+          </article>
+        `;
+      }
+
+      function rowClass(recommendation) {
+        if (recommendation === "保留") return "good";
+        if (recommendation === "复核") return "warn";
+        return "bad";
+      }
+      function formatBytes(bytes) {
+        if (!bytes) return "0 B";
+        const units = ["B", "KB", "MB", "GB"];
+        const index = Math.min(Math.floor(Math.log(bytes) / Math.log(1024)), units.length - 1);
+        return `${(bytes / 1024 ** index).toFixed(index ? 1 : 0)} ${units[index]}`;
+      }
+      function escapeHtml(value) {
+        return String(value).replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;").replaceAll("'", "&#039;");
+      }
+    </script>
+  </body>
+</html>
