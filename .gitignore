@@ -3,5 +3,5 @@ __pycache__/
 *.pyc
 .env
 data/
+.tools/
 .pytest_cache/
-
